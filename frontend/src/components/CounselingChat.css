@@ -776,6 +776,74 @@
 .discussion-meta em { color: var(--hq-text-2); font-size: 11px; font-style: normal; font-weight: 700; margin-left: auto; }
 .discussion-item p { color: var(--hq-text-2); font-size: 12.5px; line-height: 1.55; }
 
+.history-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.history-review-title {
+  color: var(--hq-text-2);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.history-review-card {
+  border: 1px solid var(--hq-border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.54);
+  overflow: hidden;
+}
+
+.history-review-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  cursor: pointer;
+  color: var(--hq-text-1);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.history-review-summary em {
+  flex: 1;
+  min-width: 0;
+  color: var(--hq-text-3);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-review-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 12px 12px;
+}
+
+.history-score-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.history-score-row span {
+  --agent-color: var(--hq-blue-2);
+  border: 1px solid color-mix(in srgb, var(--agent-color) 28%, transparent);
+  border-radius: 999px;
+  color: var(--agent-color);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 8px;
+}
+
 .candidate-list { display: flex; flex-direction: column; gap: 8px; }
 
 .candidate-card {

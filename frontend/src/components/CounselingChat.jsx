@@ -26,6 +26,19 @@ const jpName = (character, lang) => lang === 'en' ? (character || '') : (CHARACT
 const agentClass = (character) => `agent-${String(character || '').toLowerCase()}`;
 const scoreValue = (item) => item?.weighted_total ?? item?.average_weighted_total ?? item?.total ?? item?.average_total ?? 0;
 const discussionItems = (round) => (round.discussion || []).filter((item) => item.type === 'candidate');
+const normalizeDisplayRounds = (reviewRound) => {
+  if (!reviewRound) return [];
+  return (reviewRound.rounds || []).length
+    ? reviewRound.rounds
+    : [{
+      round_number: 1,
+      candidates: reviewRound.candidates || [],
+      peer_scores: reviewRound.peer_scores || [],
+      totals: reviewRound.totals || [],
+      discussion: reviewRound.discussion || [],
+      winner: reviewRound.winner || null,
+    }];
+};
 const formatScore = (value) => {
   const number = Number(value || 0);
   if (!Number.isFinite(number)) return '0';
@@ -180,23 +193,30 @@ export default function CounselingChat({
   const personaError = !personasLocked && hasPersonaConfig && (
     activeAgents.length !== 5 || activeAgents.some((agent) => !agent.persona?.trim())
   );
+  const counselorMessages = messages.filter((message) => message.role === 'counselor');
+  const clientMessages = messages.filter((message) => message.role === 'client');
+  const savedReviewItems = rounds.map((round, index) => {
+    const counselorMessage = messages.find((message) => message.source_round_id && message.source_round_id === round.id)
+      || counselorMessages[index]
+      || null;
+    const counselorIndex = counselorMessage ? messages.findIndex((message) => message.id === counselorMessage.id) : -1;
+    const clientMessage = counselorIndex >= 0
+      ? [...messages.slice(0, counselorIndex)].reverse().find((message) => message.role === 'client')
+      : clientMessages[index];
+    return {
+      round,
+      counselorMessage,
+      clientMessage,
+      key: round.id || counselorMessage?.id || `saved-${index}`,
+    };
+  });
   const latestSavedRound = rounds.length ? rounds[rounds.length - 1] : null;
   const reviewRound = liveRound || latestSavedRound;
   const isLiveReview = Boolean(liveRound && sending);
-  const displayRounds = reviewRound
-    ? (
-      (reviewRound.rounds || []).length
-        ? reviewRound.rounds
-        : [{
-          round_number: 1,
-          candidates: reviewRound.candidates || [],
-          peer_scores: reviewRound.peer_scores || [],
-          totals: reviewRound.totals || [],
-          discussion: reviewRound.discussion || [],
-          winner: reviewRound.winner || null,
-        }]
-    )
-    : [];
+  const olderSavedReviewItems = isLiveReview
+    ? [...savedReviewItems].reverse()
+    : savedReviewItems.slice(0, -1).reverse();
+  const displayRounds = normalizeDisplayRounds(reviewRound);
   const finalWinnerReady = Boolean(
     reviewRound?.winner
     && (!isLiveReview || displayRounds.length >= (reviewRound.review_rounds || reviewRounds || 1)),
@@ -219,6 +239,100 @@ export default function CounselingChat({
   const round2PeerScores = latestRound?.peer_scores || [];
   const maxScore = finalTotals.length ? Math.max(...finalTotals.map((t) => scoreValue(t))) : 1;
   const winnerCharacter = reviewRound?.winner?.character;
+
+  const renderSavedReviewHistory = (contextKey) => {
+    if (!olderSavedReviewItems.length) return null;
+    return (
+      <div className="history-review-list">
+        <div className="history-review-title">{c.previousDiscussionsLabel ?? '過去の返答の議論'}</div>
+        {olderSavedReviewItems.map((item, index) => {
+          const itemRounds = normalizeDisplayRounds(item.round);
+          const firstRound = itemRounds.find((round) => round.round_number === 1) || itemRounds[0];
+          const finalRound = itemRounds[itemRounds.length - 1] || {};
+          const candidates = firstRound?.candidates || [];
+          const discussion = discussionItems(finalRound);
+          const winner = item.round?.winner || finalRound.winner || null;
+          const totals = item.round?.totals?.length ? item.round.totals : (finalRound.totals || []);
+          const reply = item.counselorMessage?.content || winner?.reply || '';
+          const clientText = item.clientMessage?.content || '';
+          return (
+            <details className="history-review-card" key={`${contextKey}-${item.key}`} open={index === 0 && !reviewRound}>
+              <summary className="history-review-summary">
+                <span>{c.savedReplyDiscussionLabel ?? '返答の議論'} {olderSavedReviewItems.length - index}</span>
+                {clientText && <em>{displayText(clientText).slice(0, 42)}</em>}
+              </summary>
+              {messagesVisible && (
+                <div className="history-review-body">
+                  {candidates.length > 0 && (
+                    <div className="history-review-section">
+                      <div className="panel-section-divider">{c.round1Title}</div>
+                      <div className="panel-msg-list">
+                        {candidates.map((candidate) => (
+                          <div className={`panel-msg-bubble ${agentClass(candidate.character)}`} key={`${contextKey}-${item.key}-candidate-${candidate.character}`}>
+                            <div className="panel-msg-head">
+                              {CHARACTER_IMGS[candidate.character] && (
+                                <img src={CHARACTER_IMGS[candidate.character]} alt={candidate.character} className="panel-agent-av" />
+                              )}
+                              <strong>{jpName(candidate.character, lang)}</strong>
+                            </div>
+                            <p>{displayText(candidate.reply)}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {totals.length > 0 && (
+                    <div className="history-score-row">
+                      {totals.map((total) => (
+                        <span className={agentClass(total.character)} key={`${contextKey}-${item.key}-total-${total.character}`}>
+                          {jpName(total.character, lang)} {formatScore(scoreValue(total))}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {discussion.length > 0 && (
+                    <div className="history-review-section">
+                      <div className="panel-section-divider">{c.discussionLabel ?? '議論'}</div>
+                      <div className="panel-msg-list">
+                        {discussion.map((entry, entryIndex) => (
+                          <div className={`panel-msg-bubble ${agentClass(entry.character)}`} key={`${contextKey}-${item.key}-discussion-${entryIndex}`}>
+                            <div className="panel-msg-head">
+                              {CHARACTER_IMGS[entry.character] && (
+                                <img src={CHARACTER_IMGS[entry.character]} alt={entry.character} className="panel-agent-av" />
+                              )}
+                              <strong>{jpName(entry.character, lang)}</strong>
+                              {entry.title && <span className="panel-msg-title">{entry.title}</span>}
+                            </div>
+                            <p>{displayText(entry.content)}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {winner && (
+                    <div className={`panel-winner-card ${agentClass(winner.character)}`}>
+                      <div className="panel-winner-title">{c.panelWinnerTitle}</div>
+                      <div className="panel-winner-name">
+                        {CHARACTER_IMGS[winner.character] && (
+                          <img src={CHARACTER_IMGS[winner.character]} alt={winner.character} className="panel-agent-av" />
+                        )}
+                        <strong>{jpName(winner.character, lang)}</strong>
+                        <span className="panel-winner-score">{formatScore(scoreValue(winner))} {c.weightedScore}</span>
+                      </div>
+                      {reply && <p className="panel-winner-reply-text">{displayText(reply)}</p>}
+                    </div>
+                  )}
+                </div>
+              )}
+            </details>
+          );
+        })}
+      </div>
+    );
+  };
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -536,6 +650,8 @@ export default function CounselingChat({
                       )}
                     </div>
                   )}
+
+                  {renderSavedReviewHistory('panel')}
                 </>
               )}
             </div>
@@ -812,6 +928,8 @@ export default function CounselingChat({
                     )}
                   </div>
                 )}
+
+                {renderSavedReviewHistory('drawer')}
               </>
             )}
           </div>
