@@ -144,6 +144,7 @@ export default function CounselingChat({
   const [personaOpen, setPersonaOpen] = useState(false);
   const [agentPanelTab, setAgentPanelTab] = useState('process');
   const [messagesVisible, setMessagesVisible] = useState(true);
+  const [selectedReviewKey, setSelectedReviewKey] = useState('latest');
   const [ttsPlayingId, setTtsPlayingId] = useState(null);
   const [ttsLoadingId, setTtsLoadingId] = useState(null);
   const bottomRef = useRef(null);
@@ -210,12 +211,13 @@ export default function CounselingChat({
       key: round.id || counselorMessage?.id || `saved-${index}`,
     };
   });
+  const latestSavedItem = savedReviewItems.length ? savedReviewItems[savedReviewItems.length - 1] : null;
+  const selectedSavedReviewItem = selectedReviewKey === 'latest'
+    ? latestSavedItem
+    : savedReviewItems.find((item) => item.key === selectedReviewKey);
   const latestSavedRound = rounds.length ? rounds[rounds.length - 1] : null;
-  const reviewRound = liveRound || latestSavedRound;
+  const reviewRound = liveRound || selectedSavedReviewItem?.round || latestSavedRound;
   const isLiveReview = Boolean(liveRound && sending);
-  const olderSavedReviewItems = isLiveReview
-    ? [...savedReviewItems].reverse()
-    : savedReviewItems.slice(0, -1).reverse();
   const displayRounds = normalizeDisplayRounds(reviewRound);
   const finalWinnerReady = Boolean(
     reviewRound?.winner
@@ -239,97 +241,44 @@ export default function CounselingChat({
   const round2PeerScores = latestRound?.peer_scores || [];
   const maxScore = finalTotals.length ? Math.max(...finalTotals.map((t) => scoreValue(t))) : 1;
   const winnerCharacter = reviewRound?.winner?.character;
+  const selectableReviewItems = [...savedReviewItems].reverse();
 
-  const renderSavedReviewHistory = (contextKey) => {
-    if (!olderSavedReviewItems.length) return null;
+  useEffect(() => {
+    setSelectedReviewKey('latest');
+  }, [conversation?.id]);
+
+  useEffect(() => {
+    if (selectedReviewKey === 'latest') return;
+    if (!savedReviewItems.some((item) => item.key === selectedReviewKey)) {
+      setSelectedReviewKey('latest');
+    }
+  }, [conversation?.id, selectedReviewKey, savedReviewItems]);
+
+  const renderReviewSelector = () => {
+    if (!isLiveReview && selectableReviewItems.length <= 1) return null;
     return (
-      <div className="history-review-list">
-        <div className="history-review-title">{c.previousDiscussionsLabel ?? '過去の返答の議論'}</div>
-        {olderSavedReviewItems.map((item, index) => {
-          const itemRounds = normalizeDisplayRounds(item.round);
-          const firstRound = itemRounds.find((round) => round.round_number === 1) || itemRounds[0];
-          const finalRound = itemRounds[itemRounds.length - 1] || {};
-          const candidates = firstRound?.candidates || [];
-          const discussion = discussionItems(finalRound);
-          const winner = item.round?.winner || finalRound.winner || null;
-          const totals = item.round?.totals?.length ? item.round.totals : (finalRound.totals || []);
-          const reply = item.counselorMessage?.content || winner?.reply || '';
-          const clientText = item.clientMessage?.content || '';
-          return (
-            <details className="history-review-card" key={`${contextKey}-${item.key}`} open={index === 0 && !reviewRound}>
-              <summary className="history-review-summary">
-                <span>{c.savedReplyDiscussionLabel ?? '返答の議論'} {olderSavedReviewItems.length - index}</span>
-                {clientText && <em>{displayText(clientText).slice(0, 42)}</em>}
-              </summary>
-              {messagesVisible && (
-                <div className="history-review-body">
-                  {candidates.length > 0 && (
-                    <div className="history-review-section">
-                      <div className="panel-section-divider">{c.round1Title}</div>
-                      <div className="panel-msg-list">
-                        {candidates.map((candidate) => (
-                          <div className={`panel-msg-bubble ${agentClass(candidate.character)}`} key={`${contextKey}-${item.key}-candidate-${candidate.character}`}>
-                            <div className="panel-msg-head">
-                              {CHARACTER_IMGS[candidate.character] && (
-                                <img src={CHARACTER_IMGS[candidate.character]} alt={candidate.character} className="panel-agent-av" />
-                              )}
-                              <strong>{jpName(candidate.character, lang)}</strong>
-                            </div>
-                            <p>{displayText(candidate.reply)}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {totals.length > 0 && (
-                    <div className="history-score-row">
-                      {totals.map((total) => (
-                        <span className={agentClass(total.character)} key={`${contextKey}-${item.key}-total-${total.character}`}>
-                          {jpName(total.character, lang)} {formatScore(scoreValue(total))}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  {discussion.length > 0 && (
-                    <div className="history-review-section">
-                      <div className="panel-section-divider">{c.discussionLabel ?? '議論'}</div>
-                      <div className="panel-msg-list">
-                        {discussion.map((entry, entryIndex) => (
-                          <div className={`panel-msg-bubble ${agentClass(entry.character)}`} key={`${contextKey}-${item.key}-discussion-${entryIndex}`}>
-                            <div className="panel-msg-head">
-                              {CHARACTER_IMGS[entry.character] && (
-                                <img src={CHARACTER_IMGS[entry.character]} alt={entry.character} className="panel-agent-av" />
-                              )}
-                              <strong>{jpName(entry.character, lang)}</strong>
-                              {entry.title && <span className="panel-msg-title">{entry.title}</span>}
-                            </div>
-                            <p>{displayText(entry.content)}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {winner && (
-                    <div className={`panel-winner-card ${agentClass(winner.character)}`}>
-                      <div className="panel-winner-title">{c.panelWinnerTitle}</div>
-                      <div className="panel-winner-name">
-                        {CHARACTER_IMGS[winner.character] && (
-                          <img src={CHARACTER_IMGS[winner.character]} alt={winner.character} className="panel-agent-av" />
-                        )}
-                        <strong>{jpName(winner.character, lang)}</strong>
-                        <span className="panel-winner-score">{formatScore(scoreValue(winner))} {c.weightedScore}</span>
-                      </div>
-                      {reply && <p className="panel-winner-reply-text">{displayText(reply)}</p>}
-                    </div>
-                  )}
-                </div>
-              )}
-            </details>
-          );
-        })}
+      <div className="review-selector">
+        <label htmlFor="review-history-select">{c.reviewHistoryLabel ?? '表示する議論'}</label>
+        <select
+          id="review-history-select"
+          value={isLiveReview ? 'live' : selectedReviewKey}
+          onChange={(event) => setSelectedReviewKey(event.target.value)}
+          disabled={isLiveReview}
+        >
+          {isLiveReview && <option value="live">{c.liveDiscussionLabel}</option>}
+          <option value="latest">{c.latestReplyDiscussionLabel ?? c.savedDiscussionLabel}</option>
+          {selectableReviewItems.map((item, index) => {
+            const clientText = displayText(item.clientMessage?.content || '').slice(0, 36);
+            const number = selectableReviewItems.length - index;
+            const latest = index === 0;
+            if (latest) return null;
+            return (
+              <option value={item.key} key={item.key}>
+                {(c.savedReplyDiscussionLabel ?? '返答の議論')} {number}{clientText ? ` - ${clientText}` : ''}
+              </option>
+            );
+          })}
+        </select>
       </div>
     );
   };
@@ -516,6 +465,8 @@ export default function CounselingChat({
                 {messagesVisible ? (c.hideMessages ?? 'メッセージを隠す') : (c.showMessages ?? 'メッセージを表示')}
               </button>
 
+              {renderReviewSelector()}
+
               {!reviewRound && !sending ? (
                 <div className="panel-idle">{c.panelIdleMsg}</div>
               ) : (
@@ -651,7 +602,6 @@ export default function CounselingChat({
                     </div>
                   )}
 
-                  {renderSavedReviewHistory('panel')}
                 </>
               )}
             </div>
@@ -799,6 +749,8 @@ export default function CounselingChat({
               {messagesVisible ? (c.hideMessages ?? 'メッセージを隠す') : (c.showMessages ?? 'メッセージを表示')}
             </button>
 
+            {renderReviewSelector()}
+
             {!reviewRound && !sending ? (
               <div className="review-empty">{c.emptyReview}</div>
             ) : (
@@ -929,7 +881,6 @@ export default function CounselingChat({
                   </div>
                 )}
 
-                {renderSavedReviewHistory('drawer')}
               </>
             )}
           </div>
